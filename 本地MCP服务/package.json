@@ -1,0 +1,1 @@
+{"name":"local-mcp-service","private":true,"dependencies":{"@srbhptl39/mcp-superassistant-proxy":"^0.1.9","@wonderwhy-er/desktop-commander":"^0.3.5"}}

@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "desktop-commander": {
+      "command": "node",
+      "args": [
+        "./node_modules/@wonderwhy-er/desktop-commander/dist/index.js"
+      ]
+    }
+  }
+}

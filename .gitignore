@@ -1,0 +1,25 @@
+# Dependencies & build outputs
+node_modules/
+**/node_modules/
+MCP-SuperAssistant-G/dist/
+MCP-SuperAssistant-G/build/
+MCP-SuperAssistant-G/.turbo/
+
+# Environment & sensitive files
+.env
+**/.env
+**/.env.*
+!**/.example.env
+*.pem
+*.key
+*.p12
+*.pfx
+*.secret
+
+# Runtime logs & user-specific machine config
+*.log
+本地MCP服务/*.log
+本地MCP服务/package-lock.json
+.claude-server-commander/
+.DS_Store
+Thumbs.db
