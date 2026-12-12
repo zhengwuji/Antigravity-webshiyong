@@ -35,7 +35,7 @@ import {
 import { initializeAllServices, cleanupAllServices } from './services';
 import { receiveCapture } from './services/capture-receiver';
 import { createLogger } from '@extension/shared/lib/logger';
-import { isGeminiUsageLocation } from './utils/gemini-usage';
+import { isNonChatSidebarLocation } from './utils/nonChatRoute';
 
 // Add this as a global recovery mechanism for the sidebar
 
@@ -45,8 +45,9 @@ function setupSidebarRecovery(): void {
   // Watch for the case where push mode is enabled but sidebar isn't visible
   setInterval(() => { // lives as long as the page; no cleanup needed
     try {
-      // Gemini Usage is not a chat surface; never force the sidebar onto it.
-      if (isGeminiUsageLocation()) return;
+      // Non-chat routes (e.g. X feed outside /i/grok, GitHub outside /copilot, Gemini Usage)
+      // must never have the sidebar forced onto them.
+      if (isNonChatSidebarLocation()) return;
 
       // Check if there's an active sidebar manager
       const sidebarManager = (window as any).activeSidebarManager;

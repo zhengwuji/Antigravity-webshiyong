@@ -15,6 +15,7 @@ import {
   formatTokenCount,
   shouldInjectPeriodicReminder,
 } from './contextEstimator';
+import { isNonChatSidebarRoute } from './nonChatRoute';
 
 test('truncateToolOutput preserves short text, disables on 0, and keeps head+tail cleanly on long text', () => {
   const shortText = 'hello world\nline 2';
@@ -113,4 +114,30 @@ test('contextEstimator computes CJK-aware tokens and periodic reminder schedule'
   assert.equal(shouldInjectPeriodicReminder(8, 8), true);
   assert.equal(shouldInjectPeriodicReminder(16, 8), true);
   assert.ok(COMPACT_PERIODIC_REMINDER.includes('```jsonl'));
+});
+
+test('isNonChatSidebarRoute hides sidebar on non-chat X, GitHub, and Gemini Usage routes while preserving AI chat routes', () => {
+  // X / Twitter non-Grok vs Grok
+  assert.equal(isNonChatSidebarRoute('x.com', '/BanXian'), true);
+  assert.equal(isNonChatSidebarRoute('x.com', '/home'), true);
+  assert.equal(isNonChatSidebarRoute('twitter.com', '/explore'), true);
+  assert.equal(isNonChatSidebarRoute('x.com', '/i/grok'), false);
+  assert.equal(isNonChatSidebarRoute('x.com', '/i/grok/conversation-123'), false);
+  assert.equal(isNonChatSidebarRoute('twitter.com', '/i/grok'), false);
+  assert.equal(isNonChatSidebarRoute('grok.com', '/'), false);
+
+  // GitHub non-Copilot vs Copilot
+  assert.equal(isNonChatSidebarRoute('github.com', '/zhengwuji/Antigravity-webshiyong'), true);
+  assert.equal(isNonChatSidebarRoute('github.com', '/copilot'), false);
+  assert.equal(isNonChatSidebarRoute('github.com', '/features/copilot'), false);
+  assert.equal(isNonChatSidebarRoute('copilot.github.com', '/'), false);
+
+  // Gemini Usage vs Gemini Chat
+  assert.equal(isNonChatSidebarRoute('gemini.google.com', '/usage'), true);
+  assert.equal(isNonChatSidebarRoute('gemini.google.com', '/u/0/usage'), true);
+  assert.equal(isNonChatSidebarRoute('gemini.google.com', '/app'), false);
+
+  // Other AI hosts remain enabled
+  assert.equal(isNonChatSidebarRoute('chatgpt.com', '/'), false);
+  assert.equal(isNonChatSidebarRoute('aistudio.google.com', '/prompts/new_chat'), false);
 });

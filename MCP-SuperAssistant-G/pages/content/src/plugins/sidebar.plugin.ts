@@ -2,7 +2,7 @@ import type { AdapterPlugin, PluginContext, AdapterCapability } from './plugin-t
 import { SidebarManager } from '../components/sidebar/SidebarManager';
 import type { SiteType } from '../components/sidebar/base/BaseSidebarManager';
 import { useUIStore } from '../stores/ui.store';
-import { isGeminiUsageLocation } from '../utils/gemini-usage';
+import { isNonChatSidebarLocation } from '../utils/nonChatRoute';
 import { createLogger } from '@extension/shared/lib/logger';
 const logger = createLogger('SidebarPlugin');
 
@@ -47,21 +47,13 @@ export class SidebarPlugin implements AdapterPlugin {
 
     const hostname = window.location.hostname;
     const pathname = window.location.pathname;
-    
-    // Handle all GitHub domains
-    if (hostname === 'github.com' || hostname.endsWith('.github.com')) {
-      // Only support GitHub Copilot pages
-      if (!pathname.startsWith('/copilot')) {
-        logger.debug(`Skipping activation on GitHub page: ${pathname}`);
-        return;
-      }
-    }
 
     logger.debug('Activating sidebar plugin...');
 
-    if (isGeminiUsageLocation()) {
-      // Direct load of Gemini Usage: stay inert, but remember to resume if the SPA navigates to chat.
-      logger.debug(`Skipping sidebar activation on Gemini Usage page: ${pathname}`);
+    if (isNonChatSidebarLocation()) {
+      // Non-chat pages on shared hosts (X feed outside /i/grok, GitHub outside /copilot, Gemini Usage):
+      // stay inert, but keep active so SPA navigation into a chat route resumes the sidebar.
+      logger.debug(`Skipping sidebar activation on non-chat route: ${hostname}${pathname}`);
       this.isSuspendedForUsage = true;
       this.isShowingSidebar = false;
       this.isActive = true;
@@ -172,9 +164,9 @@ export class SidebarPlugin implements AdapterPlugin {
    * Show the sidebar (respects user's last visibility preference)
    */
   async showSidebar(): Promise<void> {
-    if (isGeminiUsageLocation()) {
+    if (isNonChatSidebarLocation()) {
       this.suspendForUsageRoute();
-      logger.debug('Ignoring sidebar show request on Gemini Usage page');
+      logger.debug('Ignoring sidebar show request on non-chat route');
       return;
     }
 
@@ -342,10 +334,11 @@ export class SidebarPlugin implements AdapterPlugin {
     // Sidebar is already shown during activate(), no need for additional auto-show logic
 
     // Listen for site changes to reinitialize sidebar manager
-    const unsubscribeSiteChange = this.context.eventBus.on('app:site-changed', async (data) => {
-      logger.debug(`Site changed to: ${data.hostname}`);
+    const handleRouteSync = async (data?: { site?: string; hostname?: string }) => {
+      const hostname = data?.hostname || window.location.hostname;
+      logger.debug(`Site/route check for: ${hostname}${window.location.pathname}`);
 
-      if (isGeminiUsageLocation()) {
+      if (isNonChatSidebarLocation()) {
         this.suspendForUsageRoute();
         return;
       }
@@ -355,8 +348,10 @@ export class SidebarPlugin implements AdapterPlugin {
         return;
       }
 
+      if (!data) return;
+
       // Determine if this is actually a different site or just a URL change within the same site
-      const currentSiteType = this.determineSiteType(data.hostname);
+      const currentSiteType = this.determineSiteType(hostname);
       const existingSiteType = this.sidebarManager ? this.determineSiteType(window.location.hostname) : null;
 
       if (existingSiteType && currentSiteType === existingSiteType) {
@@ -380,10 +375,43 @@ export class SidebarPlugin implements AdapterPlugin {
         await this.initializeSidebarManager();
         await this.showSidebar();
       }
-    });
+    };
+
+    const unsubscribeSiteChange = this.context.eventBus.on('app:site-changed', handleRouteSync);
+
+    // Watch same-host SPA navigations (e.g. x.com/home <-> x.com/i/grok, github.com/repo <-> /copilot)
+    let lastObservedHref = typeof window !== 'undefined' ? window.location.href : '';
+    const checkSameHostNavigation = () => {
+      if (typeof window === 'undefined' || !window.location) return;
+      const curHref = window.location.href;
+      if (curHref === lastObservedHref) return;
+      lastObservedHref = curHref;
+      const wasSuspended = this.isSuspendedForUsage;
+      void handleRouteSync().then(async () => {
+        if (wasSuspended && !isNonChatSidebarLocation()) {
+          // Ensure website adapter (e.g. GrokAdapter / GitHubCopilotAdapter) activates on entry
+          try {
+            const { useAppStore } = await import('../stores/app.store');
+            useAppStore.getState().setCurrentSite({ site: curHref, host: window.location.hostname });
+          } catch {
+            // Best-effort adapter activation on SPA entry
+          }
+        }
+      });
+    };
+
+    const onPopOrHash = () => checkSameHostNavigation();
+    window.addEventListener('popstate', onPopOrHash);
+    window.addEventListener('hashchange', onPopOrHash);
+    const routePollTimer = window.setInterval(checkSameHostNavigation, 750);
 
     // Store cleanup functions
-    this.cleanupFunctions.push(unsubscribeSiteChange);
+    this.cleanupFunctions.push(
+      unsubscribeSiteChange,
+      () => window.removeEventListener('popstate', onPopOrHash),
+      () => window.removeEventListener('hashchange', onPopOrHash),
+      () => window.clearInterval(routePollTimer),
+    );
   }
 
   // Event handlers for backward compatibility

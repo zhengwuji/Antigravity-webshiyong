@@ -10,6 +10,8 @@ import { useUIStore, initialUserPreferences } from '@src/stores/ui.store';
 import { useSessionMetricsStore } from '@src/stores/sessionMetrics.store';
 import { automationService } from '@src/services/automation.service';
 import { isRecommendedIdeSafeMode } from '@src/utils/toolSafety';
+import { SidebarPlugin } from '@src/plugins/sidebar.plugin';
+import { isNonChatSidebarLocation } from '@src/utils/nonChatRoute';
 import { COMPACT_PERIODIC_REMINDER } from '@src/utils/contextEstimator';
 import {
   createDefaultPresetsState,
@@ -314,6 +316,65 @@ async function main() {
     useSessionMetricsStore.getState().resetConsecutiveAutoSubmit();
     assert(useSessionMetricsStore.getState().autoSubmitPausedReason === null, 'Reset must clear pause reason');
     assert((automationService as any).isAutoSubmitCircuitOpen(2) === false, 'Circuit breaker must close after reset');
+  });
+
+  // 8. Non-chat routes (X feed outside /i/grok, GitHub outside /copilot) stay suspended and clean
+  await runTest('SidebarPlugin suspends on X feed and GitHub repo routes and resumes on /i/grok', async () => {
+    const events: Array<{ event: string; data: any }> = [];
+    const handlers = new Map<string, Array<(d: any) => void>>();
+    const mockContext: any = {
+      logger: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
+      eventBus: {
+        emit: (event: string, data: any) => {
+          events.push({ event, data });
+          (handlers.get(event) || []).forEach(fn => fn(data));
+        },
+        on: (event: string, fn: (d: any) => void) => {
+          const list = handlers.get(event) || [];
+          list.push(fn);
+          handlers.set(event, list);
+          return () => {
+            handlers.set(event, (handlers.get(event) || []).filter(f => f !== fn));
+          };
+        },
+      },
+      stores: {},
+      utils: {},
+      chrome: {},
+    };
+
+    // 8a. X normal feed must stay suspended without creating any visible sidebar
+    window.__setMockHost('x.com');
+    window.__setMockPath('/BanXian');
+    assert(isNonChatSidebarLocation() === true, 'x.com/BanXian must be flagged as non-chat');
+
+    const plugin = new SidebarPlugin();
+    await plugin.initialize(mockContext);
+    await plugin.activate();
+    assert((plugin as any).isSuspendedForUsage === true, 'SidebarPlugin must suspend on x.com/BanXian');
+    assert(plugin.getSidebarManager() === null, 'SidebarManager must not mount on non-chat x.com feed');
+
+    // 8b. GitHub repo route must also stay suspended
+    window.__setMockHost('github.com');
+    window.__setMockPath('/zhengwuji/Antigravity-webshiyong');
+    assert(isNonChatSidebarLocation() === true, 'github.com repo must be flagged as non-chat');
+    await plugin.showSidebar();
+    assert((plugin as any).isSuspendedForUsage === true, 'showSidebar must stay suspended on github.com repo');
+    assert(plugin.getSidebarManager() === null, 'SidebarManager must stay unmounted on github.com repo');
+
+    // 8c. Navigating to x.com/i/grok must lift suspension cleanly
+    window.__setMockHost('x.com');
+    window.__setMockPath('/i/grok');
+    assert(isNonChatSidebarLocation() === false, 'x.com/i/grok must allow sidebar');
+    await sleep(900);
+    assert((plugin as any).isSuspendedForUsage === false, 'SPA navigation to /i/grok must lift suspension');
+
+    // 8d. Navigating back to x.com/home must re-suspend immediately without deleting user preference
+    window.__setMockPath('/home');
+    await sleep(900);
+    assert((plugin as any).isSuspendedForUsage === true, 'SPA navigation back to x.com/home must re-suspend sidebar');
+
+    await plugin.cleanup();
   });
 
   window.__testResults = results;
